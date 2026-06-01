@@ -1,0 +1,1411 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trộm Chó Chạy Nạn</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+    display: flex; justify-content: center; align-items: center;
+    min-height: 100vh;
+    background: radial-gradient(ellipse at center, #0a0a1a 0%, #000 100%);
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    overflow: hidden;
+}
+canvas {
+    border: 3px solid rgba(255,255,255,0.15);
+    border-radius: 12px;
+    box-shadow: 0 0 60px rgba(0,150,255,0.15), 0 20px 60px rgba(0,0,0,0.8);
+    display: block;
+    cursor: none;
+}
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="800" height="420"></canvas>
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+/* ═══════════════════════ AUDIO ═══════════════════════ */
+const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+const sfx = {
+    init() {
+        try {
+            if (!audioCtx && AudioContextClass) audioCtx = new AudioContextClass();
+            if (audioCtx?.state === 'suspended') audioCtx.resume();
+        } catch(e){}
+    },
+    tone(freq, type, dur, vol=0.08, slide=true) {
+        if (!audioCtx) return;
+        try {
+            const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.type = type; o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            if (slide) o.frequency.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+            g.gain.setValueAtTime(vol, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+            o.connect(g); g.connect(audioCtx.destination);
+            o.start(); o.stop(audioCtx.currentTime + dur);
+        } catch(e){}
+    },
+    jump1() { this.tone(350, 'sine', 0.18, 0.09, false); },
+    jump2() { this.tone(550, 'sine', 0.28, 0.09, false); },
+    sword() { this.tone(1100, 'square', 0.09, 0.04); },
+    hit() { this.tone(130, 'sawtooth', 0.28, 0.18); },
+    throw() { this.tone(280, 'triangle', 0.09, 0.04); },
+    die() { this.tone(90, 'sawtooth', 0.9, 0.25); this.tone(70, 'square', 0.9, 0.25); },
+    win() {
+        this.tone(500, 'sine', 0.18, 0.09, false);
+        setTimeout(() => this.tone(700, 'sine', 0.18, 0.09, false), 180);
+        setTimeout(() => this.tone(900, 'sine', 0.35, 0.09, false), 360);
+    },
+    select() { this.tone(600, 'sine', 0.12, 0.07, false); },
+    menuNav() { this.tone(400, 'sine', 0.08, 0.05, false); },
+
+    // Milestone sounds
+    milestone25() {
+        if (!audioCtx) return;
+        try {
+            const t = audioCtx.currentTime;
+            [440, 523, 659].forEach((f, i) => {
+                const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+                o.type = 'sine'; o.frequency.value = f;
+                g.gain.setValueAtTime(0, t + i*0.1);
+                g.gain.linearRampToValueAtTime(0.1, t + i*0.1 + 0.03);
+                g.gain.exponentialRampToValueAtTime(0.01, t + i*0.1 + 0.25);
+                o.connect(g); g.connect(audioCtx.destination);
+                o.start(t + i*0.1); o.stop(t + i*0.1 + 0.25);
+            });
+        } catch(e){}
+    },
+    milestone50() {
+        if (!audioCtx) return;
+        try {
+            const t = audioCtx.currentTime;
+            [523, 659, 784, 1047].forEach((f, i) => {
+                const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+                o.type = 'triangle'; o.frequency.value = f;
+                g.gain.setValueAtTime(0, t + i*0.09);
+                g.gain.linearRampToValueAtTime(0.12, t + i*0.09 + 0.03);
+                g.gain.exponentialRampToValueAtTime(0.01, t + i*0.09 + 0.28);
+                o.connect(g); g.connect(audioCtx.destination);
+                o.start(t + i*0.09); o.stop(t + i*0.09 + 0.3);
+            });
+            // drum hit
+            const bn = audioCtx.createOscillator(), bg = audioCtx.createGain();
+            bn.type = 'sine'; bn.frequency.setValueAtTime(160, t); bn.frequency.exponentialRampToValueAtTime(0.01, t+0.3);
+            bg.gain.setValueAtTime(0.18, t); bg.gain.exponentialRampToValueAtTime(0.01, t+0.3);
+            bn.connect(bg); bg.connect(audioCtx.destination); bn.start(t); bn.stop(t+0.3);
+        } catch(e){}
+    },
+    milestone75() {
+        if (!audioCtx) return;
+        try {
+            const t = audioCtx.currentTime;
+            const melody = [659, 784, 1047, 1319, 1568];
+            melody.forEach((f, i) => {
+                const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+                o.type = 'sine'; o.frequency.value = f;
+                g.gain.setValueAtTime(0, t + i*0.08);
+                g.gain.linearRampToValueAtTime(0.13, t + i*0.08 + 0.02);
+                g.gain.exponentialRampToValueAtTime(0.01, t + i*0.08 + 0.3);
+                o.connect(g); g.connect(audioCtx.destination);
+                o.start(t + i*0.08); o.stop(t + i*0.08 + 0.3);
+            });
+            // bass pulse
+            [0, 0.2, 0.4].forEach(d => {
+                const b = audioCtx.createOscillator(), bg = audioCtx.createGain();
+                b.type = 'square'; b.frequency.value = 110;
+                bg.gain.setValueAtTime(0.06, t+d); bg.gain.exponentialRampToValueAtTime(0.01, t+d+0.15);
+                b.connect(bg); bg.connect(audioCtx.destination); b.start(t+d); b.stop(t+d+0.15);
+            });
+        } catch(e){}
+    },
+    exciterEngine() {
+        if (!audioCtx) return;
+        try {
+            const t = audioCtx.currentTime;
+            // Engine rev sound
+            const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.type = 'sawtooth';
+            o.frequency.setValueAtTime(80, t);
+            o.frequency.linearRampToValueAtTime(180, t+0.5);
+            o.frequency.linearRampToValueAtTime(140, t+0.8);
+            g.gain.setValueAtTime(0.15, t);
+            g.gain.linearRampToValueAtTime(0.2, t+0.3);
+            g.gain.exponentialRampToValueAtTime(0.01, t+1.2);
+            o.connect(g); g.connect(audioCtx.destination);
+            o.start(t); o.stop(t+1.2);
+            // horn beep
+            setTimeout(() => {
+                if (!audioCtx) return;
+                const h = audioCtx.createOscillator(), hg = audioCtx.createGain();
+                h.type = 'square'; h.frequency.value = 700;
+                hg.gain.setValueAtTime(0.08, audioCtx.currentTime);
+                hg.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime+0.15);
+                h.connect(hg); hg.connect(audioCtx.destination);
+                h.start(audioCtx.currentTime); h.stop(audioCtx.currentTime+0.15);
+            }, 400);
+        } catch(e){}
+    },
+    jumpOnBike() {
+        if (!audioCtx) return;
+        try {
+            const t = audioCtx.currentTime;
+            [300, 500, 800].forEach((f, i) => {
+                const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+                o.type = 'sine'; o.frequency.value = f;
+                g.gain.setValueAtTime(0.1, t + i*0.07);
+                g.gain.exponentialRampToValueAtTime(0.01, t + i*0.07 + 0.2);
+                o.connect(g); g.connect(audioCtx.destination);
+                o.start(t + i*0.07); o.stop(t + i*0.07 + 0.2);
+            });
+        } catch(e){}
+    }
+};
+
+/* ═══════════════════════ DIFFICULTY CONFIGS ═══════════════════════ */
+const DIFF_CONFIG = {
+    EASY: {
+        label: "Dễ",
+        baseSpeed: 4.5,
+        obstacleInterval: 170,
+        obstacleChance: 0.55,
+        rockInterval: 140,
+        rockChance: 0.35,
+        rockSpeedMin: 9,
+        rockSpeedMax: 12,
+        rockArcVY: -8,
+        rockMissChance: 0.42,
+        pitChance: 0.55,
+        targetDistance: 800,
+        color: "#27ae60",
+        desc: "Dân làng không khéo ném lắm!"
+    },
+    MEDIUM: {
+        label: "Trung Bình",
+        baseSpeed: 5.5,
+        obstacleInterval: 145,
+        obstacleChance: 0.65,
+        rockInterval: 105,
+        rockChance: 0.5,
+        rockSpeedMin: 11,
+        rockSpeedMax: 14,
+        rockArcVY: -9,
+        rockMissChance: 0.1,
+        pitChance: 0.65,
+        targetDistance: 900,
+        color: "#e67e22",
+        desc: "Đá bay chậm hơn một chút thôi!"
+    },
+    HARD: {
+        label: "Khó",
+        baseSpeed: 6,
+        obstacleInterval: 130,
+        obstacleChance: 0.7,
+        rockInterval: 90,
+        rockChance: 0.7,
+        rockSpeedMin: 14,
+        rockSpeedMax: 17,
+        rockArcVY: -9,
+        rockMissChance: 0,
+        pitChance: 0.75,
+        targetDistance: 1000,
+        color: "#e74c3c",
+        desc: "Dân làng ném đá cực chuẩn!"
+    }
+};
+
+/* ═══════════════════════ GAME STATE ═══════════════════════ */
+let gameState = "MENU";
+let selectedDifficulty = "MEDIUM";
+let currentDiff = DIFF_CONFIG.MEDIUM;
+let distance = 0;
+let groundY = 295;
+let frame = 0;
+let roadOffset = 0;
+let cityOffsetFar = 0, cityOffsetNear = 0;
+let deathReason = "";
+let particles = [];
+let stars = [];
+let menuSelectedIndex = 0;
+let diffSelectedIndex = 1;
+
+// Milestone tracking
+let milestonesFired = { 25: false, 50: false, 75: false };
+let milestoneFlash = { active: false, pct: 0, label: "", timer: 0, color: "#fff" };
+
+// Win / cutscene state
+let winPhase = 0; // 0=none, 1=exciter approaching, 2=player jumping, 3=riding away, 4=done
+let winTimer = 0;
+let exciterX = 900;
+let exciterY = 0;
+let playerWinX = 400;
+let playerWinY = 0;
+let playerJumpVY = 0;
+let playerOnBike = false;
+let bikeSpeed = 0;
+let winConfetti = [];
+let winSoundPlayed = false;
+
+for (let i = 0; i < 80; i++) {
+    stars.push({ x: Math.random()*800, y: Math.random()*180, r: Math.random()*1.5+0.3, twinkle: Math.random()*Math.PI*2 });
+}
+
+const menuItems = [
+    { label: "▶  Bắt Đầu", action: "START" },
+    { label: "⚙  Chọn Độ Khó", action: "DIFFICULTY" },
+    { label: "?  Hướng Dẫn", action: "HOWTO" },
+    { label: "✕  Thoát", action: "QUIT" }
+];
+const diffItems = ["EASY","MEDIUM","HARD"];
+
+/* ═══════════════════════ PLAYER & VILLAGER ═══════════════════════ */
+const player = {
+    x: 300, y: groundY - 45, width: 45, height: 45,
+    velocityY: 0, gravity: 0.85, jumpPower: -14,
+    isGrounded: true, isDodging: false,
+    jumps: 0, isDoubleJumping: false,
+    speedMultiplier: 1, stumbleTimer: 0,
+    swordsLeft: 2, isBlocking: false, blockTimer: 0
+};
+const villager = {
+    x: 50, y: groundY - 45, width: 45, height: 45,
+    velocityY: 0, gravity: 0.85, jumpPower: -14, isGrounded: true
+};
+
+let obstacles = [], rocks = [];
+let buildingsNear = [], buildingsFar = [];
+
+function initCity() {
+    buildingsNear = []; buildingsFar = [];
+    for (let i = 0; i < 22; i++) {
+        buildingsFar.push({ x: i * 80, w: 55+Math.random()*45, h: 90+Math.random()*160, lit: Math.random() > 0.5 });
+        buildingsNear.push({ x: i * 120, w: 75+Math.random()*65, h: 70+Math.random()*110, lit: Math.random() > 0.4 });
+    }
+}
+initCity();
+
+/* ═══════════════════════ INPUT ═══════════════════════ */
+let mouseX = 0, mouseY = 0;
+let lastClickTime = 0;
+
+canvas.addEventListener("mousemove", e => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
+});
+
+canvas.addEventListener("click", e => {
+    sfx.init();
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+
+    if (gameState === "MENU") { handleMenuClick(mx, my); return; }
+    if (gameState === "DIFFICULTY") { handleDiffClick(mx, my); return; }
+    if (gameState === "HOWTO") { gameState = "MENU"; return; }
+    if (gameState === "QUIT_CONFIRM") { handleQuitClick(mx, my); return; }
+    if (gameState === "GAMEOVER") {
+        if (mx>=310&&mx<=490&&my>=325&&my<=362) { gameState = "MENU"; sfx.select(); return; }
+        resetGame(); return;
+    }
+    if (gameState === "WIN") { resetGame(); return; }
+
+    if (gameState === "PLAYING" && !player.isDodging) {
+        const now = Date.now();
+        if (now - lastClickTime < 280) {
+            if (player.jumps < 2) {
+                player.velocityY = player.jumpPower * 0.9;
+                player.isGrounded = false;
+                player.isDoubleJumping = true;
+                player.jumps = 2;
+                sfx.jump2();
+            }
+        } else {
+            if (player.jumps < 2) {
+                player.velocityY = player.jumpPower;
+                player.isGrounded = false;
+                player.jumps++;
+                sfx.jump1();
+            }
+        }
+        lastClickTime = now;
+    }
+});
+
+canvas.addEventListener("contextmenu", e => {
+    e.preventDefault();
+    sfx.init();
+    if (gameState === "PLAYING") player.isDodging = true;
+});
+canvas.addEventListener("mouseup", e => {
+    if (e.button === 2) player.isDodging = false;
+});
+
+window.addEventListener("keydown", e => {
+    sfx.init();
+    if (gameState === "MENU") {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            menuSelectedIndex = (menuSelectedIndex + (e.key === "ArrowUp" ? -1 : 1) + menuItems.length) % menuItems.length;
+            sfx.menuNav(); e.preventDefault(); return;
+        }
+        if (e.code === "Space" || e.key === "Enter") {
+            executeMenuAction(menuItems[menuSelectedIndex].action); sfx.select(); e.preventDefault(); return;
+        }
+    }
+    if (gameState === "DIFFICULTY") {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+            diffSelectedIndex = (diffSelectedIndex + (e.key === "ArrowLeft" ? -1 : 1) + 3) % 3;
+            sfx.menuNav(); e.preventDefault(); return;
+        }
+        if (e.code === "Space" || e.key === "Enter") {
+            selectedDifficulty = diffItems[diffSelectedIndex];
+            currentDiff = DIFF_CONFIG[selectedDifficulty];
+            gameState = "MENU"; sfx.select(); e.preventDefault(); return;
+        }
+        if (e.key === "Escape") { gameState = "MENU"; e.preventDefault(); return; }
+    }
+    if (gameState === "HOWTO") {
+        if (e.code === "Space" || e.key === "Escape" || e.key === "Enter") { gameState = "MENU"; sfx.select(); e.preventDefault(); return; }
+    }
+    if (gameState === "QUIT_CONFIRM") {
+        if (e.key === "Escape") { gameState = "MENU"; e.preventDefault(); return; }
+    }
+    if (gameState === "GAMEOVER" || gameState === "WIN") {
+        if (e.code === "Space") { resetGame(); e.preventDefault(); return; }
+    }
+    if (gameState === "PLAYING") {
+        if (e.code === "Space" || e.key === " ") {
+            if (!player.isDodging && player.jumps < 2) {
+                player.velocityY = player.jumps === 0 ? player.jumpPower : player.jumpPower * 0.9;
+                player.isGrounded = false;
+                if (player.jumps === 1) { player.isDoubleJumping = true; sfx.jump2(); } else sfx.jump1();
+                player.jumps++;
+            }
+            e.preventDefault();
+        }
+        if (e.key === "Shift") player.isDodging = true;
+        if (e.key === "k" || e.key === "K") {
+            if (player.swordsLeft > 0 && !player.isBlocking) {
+                player.isBlocking = true; player.blockTimer = 30; player.swordsLeft--; sfx.sword();
+            }
+        }
+        if (e.key === "Escape") { gameState = "MENU"; }
+    }
+});
+
+window.addEventListener("keyup", e => {
+    if (e.key === "Shift") player.isDodging = false;
+});
+
+/* ═══════════════════════ MENU LOGIC ═══════════════════════ */
+function handleMenuClick(mx, my) {
+    const menuStartY = 170;
+    menuItems.forEach((item, i) => {
+        const by = menuStartY + i * 58;
+        if (mx >= 220 && mx <= 580 && my >= by && my <= by + 46) {
+            menuSelectedIndex = i;
+            executeMenuAction(item.action);
+            sfx.select();
+        }
+    });
+}
+
+function executeMenuAction(action) {
+    if (action === "START") { resetGame(); }
+    else if (action === "DIFFICULTY") { gameState = "DIFFICULTY"; }
+    else if (action === "HOWTO") { gameState = "HOWTO"; }
+    else if (action === "QUIT") { gameState = "QUIT_CONFIRM"; }
+}
+
+function handleDiffClick(mx, my) {
+    if (mx >= 20 && mx <= 100 && my >= 20 && my <= 50) { gameState = "MENU"; return; }
+    if (mx >= 300 && mx <= 500 && my >= 340 && my <= 385) {
+        selectedDifficulty = diffItems[diffSelectedIndex];
+        currentDiff = DIFF_CONFIG[selectedDifficulty];
+        gameState = "MENU"; sfx.select(); return;
+    }
+    const configs = ["EASY","MEDIUM","HARD"];
+    configs.forEach((d, i) => {
+        const cx = 130 + i * 180, cy = 130, cw = 160, ch = 180;
+        if (mx >= cx && mx <= cx+cw && my >= cy && my <= cy+ch) {
+            diffSelectedIndex = i; sfx.menuNav();
+        }
+    });
+    if (mx >= 55 && mx <= 95 && my >= 195 && my <= 235) { diffSelectedIndex = (diffSelectedIndex - 1 + 3) % 3; sfx.menuNav(); }
+    if (mx >= 705 && mx <= 745 && my >= 195 && my <= 235) { diffSelectedIndex = (diffSelectedIndex + 1) % 3; sfx.menuNav(); }
+}
+
+function handleQuitClick(mx, my) {
+    if (mx >= 250 && mx <= 370 && my >= 240 && my <= 285) {
+        sfx.select(); gameState = "MENU";
+        try { window.close(); } catch(e){}
+    }
+    if (mx >= 430 && mx <= 550 && my >= 240 && my <= 285) { gameState = "MENU"; sfx.select(); }
+}
+
+/* ═══════════════════════ WIN CUTSCENE INIT ═══════════════════════ */
+function initWinCutscene() {
+    gameState = "WIN";
+    winPhase = 1;
+    winTimer = 0;
+    exciterX = 920;
+    exciterY = groundY - 42;
+    playerWinX = player.x;
+    playerWinY = groundY - 45;
+    playerJumpVY = 0;
+    playerOnBike = false;
+    bikeSpeed = 0;
+    winSoundPlayed = false;
+    winConfetti = [];
+    for (let i = 0; i < 60; i++) {
+        winConfetti.push({
+            x: Math.random()*800, y: -20 - Math.random()*200,
+            vx: (Math.random()-0.5)*3, vy: 1.5+Math.random()*2.5,
+            color: ["#f1c40f","#e74c3c","#3498db","#2ecc71","#9b59b6","#e67e22"][Math.floor(Math.random()*6)],
+            size: 5+Math.random()*5, rot: Math.random()*Math.PI*2, rotV: (Math.random()-0.5)*0.2
+        });
+    }
+    sfx.exciterEngine();
+}
+
+/* ═══════════════════════ GAME LOGIC ═══════════════════════ */
+function resetGame() {
+    gameState = "PLAYING";
+    currentDiff = DIFF_CONFIG[selectedDifficulty];
+    distance = 0; frame = 0; deathReason = "";
+    player.x = 300; player.y = groundY - 45; player.height = 45;
+    player.speedMultiplier = 1; player.stumbleTimer = 0;
+    player.jumps = 0; player.isDoubleJumping = false; player.isDodging = false;
+    player.swordsLeft = 2; player.isBlocking = false; player.blockTimer = 0; player.velocityY = 0;
+    villager.x = 50; villager.y = groundY - 45; villager.velocityY = 0; villager.isGrounded = true;
+    obstacles = []; rocks = []; particles = [];
+    milestonesFired = { 25: false, 50: false, 75: false };
+    milestoneFlash = { active: false, pct: 0, label: "", timer: 0, color: "#fff" };
+    winPhase = 0; winTimer = 0; playerOnBike = false;
+}
+
+function spawnParticles(x, y, color, count=8) {
+    for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 / count) * i;
+        particles.push({
+            x, y, vx: Math.cos(angle) * (2+Math.random()*3),
+            vy: Math.sin(angle) * (2+Math.random()*3) - 2,
+            life: 30+Math.random()*20, maxLife: 50, color, size: 3+Math.random()*3
+        });
+    }
+}
+
+function triggerGameOver(reason) { gameState = "GAMEOVER"; deathReason = reason; sfx.die(); spawnParticles(player.x+22, player.y+22, "#e74c3c", 16); autoSaveGameRecord();}
+
+function checkMilestones() {
+    const pct = distance / currentDiff.targetDistance * 100;
+    if (!milestonesFired[25] && pct >= 25) {
+        milestonesFired[25] = true;
+        milestoneFlash = { active: true, pct: 25, label: "25% — Cố lên!", timer: 90, color: "#3498db" };
+        sfx.milestone25();
+    }
+    if (!milestonesFired[50] && pct >= 50) {
+        milestonesFired[50] = true;
+        milestoneFlash = { active: true, pct: 50, label: "NỬA ĐƯỜNG RỒI! 🔥", timer: 110, color: "#e67e22" };
+        sfx.milestone50();
+    }
+    if (!milestonesFired[75] && pct >= 75) {
+        milestonesFired[75] = true;
+        milestoneFlash = { active: true, pct: 75, label: "GẦN VỀ ĐÍCH! 🚀", timer: 130, color: "#f1c40f" };
+        sfx.milestone75();
+    }
+}
+
+function update() {
+    if (gameState === "WIN") { updateWinCutscene(); return; }
+    if (gameState !== "PLAYING") return;
+    frame++;
+
+    const cd = currentDiff;
+    let speed = cd.baseSpeed * player.speedMultiplier;
+    distance += speed / 10;
+    roadOffset = (roadOffset + speed) % 40;
+    cityOffsetFar += speed * 0.08;
+    cityOffsetNear += speed * 0.28;
+    if (cityOffsetFar > 800) cityOffsetFar = 0;
+    if (cityOffsetNear > 800) cityOffsetNear = 0;
+
+    checkMilestones();
+    if (milestoneFlash.active) { milestoneFlash.timer--; if (milestoneFlash.timer <= 0) milestoneFlash.active = false; }
+
+    if (distance >= cd.targetDistance) {autoSaveGameRecord(); initWinCutscene(); return; }
+
+    // Player physics
+    player.height = player.isDodging ? 24 : 45;
+    player.velocityY += player.gravity;
+    player.y += player.velocityY;
+
+    let groundLevel = groundY - player.height;
+    let onCar = false;
+    for (const obs of obstacles) {
+        if (obs.type === "CAR" && obs.active && player.velocityY >= 0 &&
+            player.x + player.width > obs.x + 10 && player.x < obs.x + obs.width - 10 &&
+            player.y + player.height <= obs.y + 18) {
+            groundLevel = obs.y - player.height + 5; onCar = true;
+        }
+    }
+    if (player.y >= groundLevel) {
+        player.y = groundLevel; player.isGrounded = true;
+        player.velocityY = 0; player.jumps = 0; player.isDoubleJumping = false;
+    }
+    if (player.y > groundY - player.height && !onCar) {
+        player.y = groundY - player.height; player.isGrounded = true;
+        player.velocityY = 0; player.jumps = 0; player.isDoubleJumping = false;
+    }
+
+    if (player.stumbleTimer > 0) { player.stumbleTimer--; if (!player.stumbleTimer) player.speedMultiplier = 1; }
+    if (player.isBlocking) { player.blockTimer--; if (player.blockTimer <= 0) player.isBlocking = false; }
+
+    // Villager
+    if (player.speedMultiplier < 1) villager.x += 1.8;
+    else if (villager.x > 50) villager.x -= 0.5;
+    if (villager.x + villager.width - 8 >= player.x) { triggerGameOver("BỊ DÂN LÀNG TÓM CỔ!"); return; }
+
+    villager.velocityY += villager.gravity;
+    villager.y += villager.velocityY;
+    let vGround = groundY - villager.height;
+    for (const obs of obstacles) {
+        if (obs.type === "CAR" && obs.active && villager.velocityY >= 0 &&
+            villager.x + villager.width > obs.x && villager.x < obs.x + obs.width &&
+            villager.y + villager.height <= obs.y + 22) {
+            vGround = obs.y - villager.height + 5;
+        }
+    }
+    if (villager.y >= vGround) { villager.y = vGround; villager.isGrounded = true; villager.velocityY = 0; }
+    for (const obs of obstacles) {
+        if (obs.x < villager.x + 80 && obs.x + obs.width > villager.x && villager.isGrounded) {
+            if (obs.type === "PIT") { villager.velocityY = -17; villager.isGrounded = false; }
+            else if (obs.type === "BLOCK" || obs.type === "CAR") { villager.velocityY = villager.jumpPower; villager.isGrounded = false; }
+        }
+    }
+
+    if (frame % cd.obstacleInterval === 0 && Math.random() < cd.obstacleChance) {
+        const r = Math.random();
+        if (r > cd.pitChance) obstacles.push({ x: 800, y: groundY, width: 170, height: 110, active: true, type: "PIT" });
+        else if (r > 0.35) obstacles.push({ x: 800, y: groundY - 48, width: 92, height: 48, active: true, type: "CAR" });
+        else obstacles.push({ x: 800, y: groundY - 38, width: 42, height: 42, active: true, type: "BLOCK" });
+    }
+
+    if (frame % cd.rockInterval === 0 && Math.random() < cd.rockChance && villager.isGrounded) {
+        const willMiss = Math.random() < cd.rockMissChance;
+        const arc = Math.random() > 0.45;
+        sfx.throw();
+        const vx = cd.rockSpeedMin + Math.random() * (cd.rockSpeedMax - cd.rockSpeedMin);
+        const missOffset = willMiss ? (Math.random() > 0.5 ? -35 : 30) : 0;
+        if (!arc) {
+            rocks.push({ x: villager.x+42, y: groundY - 52 + missOffset, vx, vy: 0, size: 20, type: "STRAIGHT", destroyed: false });
+        } else {
+            rocks.push({ x: villager.x+32, y: villager.y-12, vx: vx*0.88, vy: cd.rockArcVY + (willMiss ? 2 : 0), size: 20, type: "ARC", destroyed: false });
+        }
+    }
+
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+        const obs = obstacles[i];
+        obs.x -= speed;
+        if (obs.type === "PIT") {
+            if (player.y >= groundY - player.height - 5 && player.x + player.width/2 > obs.x && player.x + player.width/2 < obs.x + obs.width) {
+                triggerGameOver("LỌT CỐNG NGẦM THI CÔNG!"); return;
+            }
+        } else {
+            if (obs.active && player.x < obs.x + obs.width - 10 && player.x + player.width > obs.x + 10 && player.y + player.height > obs.y + 10) {
+                if (!player.isDodging || obs.type === "CAR") {
+                    obs.active = false; player.speedMultiplier = 0.45; player.stumbleTimer = 95;
+                    sfx.hit(); spawnParticles(player.x+22, player.y+22, "#e67e22", 10);
+                }
+            }
+        }
+        if (obs.x < -220) obstacles.splice(i, 1);
+    }
+
+    for (let i = rocks.length - 1; i >= 0; i--) {
+        const r = rocks[i];
+        if (r.type === "STRAIGHT") r.x += r.vx - speed;
+        else { r.x += r.vx - speed; r.vy += 0.55; r.y += r.vy; }
+
+        if (!r.destroyed) {
+            if (player.x < r.x + r.size && player.x + player.width > r.x &&
+                player.y < r.y + r.size && player.y + player.height > r.y) {
+                if (player.isBlocking) { r.destroyed = true; sfx.sword(); spawnParticles(r.x, r.y, "#00ffea", 8); }
+                else { triggerGameOver("VỠ ĐẦU VÌ ĂN ĐÁ!"); return; }
+            }
+        }
+        if (r.y > groundY + 120 || r.x > 920 || r.destroyed) rocks.splice(i, 1);
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.life--;
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+}
+
+/* ═══════════════════════ WIN CUTSCENE UPDATE ═══════════════════════ */
+function updateWinCutscene() {
+    winTimer++;
+    frame++;
+    roadOffset = (roadOffset + 4) % 40;
+    cityOffsetFar += 0.32; cityOffsetNear += 1.1;
+    if (cityOffsetFar > 800) cityOffsetFar = 0;
+    if (cityOffsetNear > 800) cityOffsetNear = 0;
+
+    // Update confetti
+    winConfetti.forEach(c => {
+        c.x += c.vx; c.y += c.vy; c.rot += c.rotV;
+        if (c.y > 440) { c.y = -10; c.x = Math.random()*800; }
+    });
+
+    // Phase 1: Exciter approaches from right
+    if (winPhase === 1) {
+        exciterX -= 5.5;
+        if (!winSoundPlayed && exciterX < 700) { winSoundPlayed = true; }
+        // Stop exciter next to player
+        if (exciterX <= playerWinX + 80) {
+            exciterX = playerWinX + 80;
+            winPhase = 2;
+            winTimer = 0;
+            sfx.jumpOnBike();
+        }
+    }
+
+    // Phase 2: Player jumps onto bike
+    else if (winPhase === 2) {
+        if (winTimer < 30) {
+            // Player does a jump arc
+            if (winTimer === 1) playerJumpVY = -12;
+            playerJumpVY += 0.7;
+            playerWinY += playerJumpVY;
+            playerWinX += 2.5;
+            const bikeTop = exciterY - 18;
+            if (winTimer > 15 && playerWinY >= bikeTop) {
+                playerWinY = bikeTop;
+                playerOnBike = true;
+                winPhase = 3;
+                winTimer = 0;
+                bikeSpeed = 3;
+                sfx.win();
+            }
+        }
+    }
+
+    // Phase 3: Riding away together
+    else if (winPhase === 3) {
+        bikeSpeed = Math.min(bikeSpeed + 0.22, 14);
+        exciterX += bikeSpeed;
+        playerWinX = exciterX - 30;
+        // Bike wheelie effect
+        if (bikeSpeed > 8 && winTimer % 20 < 10) {
+            exciterY = groundY - 44;
+        } else {
+            exciterY = groundY - 42;
+        }
+        if (exciterX > 950) {
+            winPhase = 4;
+            winTimer = 0;
+        }
+    }
+}
+
+/* ═══════════════════════ DRAW HELPERS ═══════════════════════ */
+function drawRoundRect(x, y, w, h, r, fill, stroke, sw=1) {
+    ctx.beginPath();
+    ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y);
+    ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+    ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+    ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+    ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x, y, x+r, y);
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = sw; ctx.stroke(); }
+}
+
+function drawCharacter(type, isGrounded, isDodging, isStumbling, showDog) {
+    ctx.save();
+    const swing = (isGrounded && !isDodging) ? Math.sin(frame * 0.42) : (isGrounded ? 0 : 0.75);
+    const cx = 22, cy = 22;
+    const cS = type === "PLAYER" ? "#2c3e50" : "#c0392b";
+    const cP = type === "PLAYER" ? "#1a252f" : "#922b21";
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    if (isDodging) { ctx.translate(cx, cy); ctx.rotate(frame * 0.48); ctx.translate(-cx, -cy); }
+    else if (isStumbling) { ctx.translate(cx, cy); ctx.rotate(-0.28); ctx.translate(-cx, -cy); }
+    ctx.strokeStyle = cP; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(cx, cy+4); ctx.lineTo(cx - swing*12, cy+19); ctx.stroke();
+    ctx.strokeStyle = cS; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(cx, cy-4); ctx.lineTo(cx + swing*12, cy+9); ctx.stroke();
+    ctx.fillStyle = cS; ctx.fillRect(cx-6, cy-10, 13, 17);
+    ctx.strokeStyle = "#888"; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(cx, cy+4); ctx.lineTo(cx + swing*12, cy+19); ctx.stroke();
+    ctx.fillStyle = "#f1c40f";
+    ctx.beginPath(); ctx.arc(cx, cy-14, 8, 0, Math.PI*2); ctx.fill();
+    if (type === "PLAYER") {
+        ctx.fillStyle = "#111"; ctx.fillRect(cx-8, cy-18, 16, 4);
+        ctx.fillStyle = "#555"; ctx.fillRect(cx-6, cy-22, 12, 4);
+    } else {
+        ctx.fillStyle = "#d35400";
+        ctx.beginPath(); ctx.moveTo(cx-11, cy-17); ctx.lineTo(cx+11, cy-17); ctx.lineTo(cx, cy-25); ctx.fill();
+    }
+    ctx.strokeStyle = "#aaa"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(cx, cy-4); ctx.lineTo(cx - swing*12, cy+9); ctx.stroke();
+    if (type === "PLAYER" && showDog) {
+        ctx.save();
+        ctx.font = "21px Arial"; ctx.textBaseline = "middle"; ctx.textAlign = "center";
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.beginPath(); ctx.ellipse(cx+14, cy-8, 13, 11, 0, 0, Math.PI*2); ctx.fill();
+        ctx.fillText("🐕", cx+14, cy-8);
+        ctx.restore();
+    } else if (type === "VILLAGER") {
+        ctx.strokeStyle = "#8e44ad"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(cx - swing*12, cy+9); ctx.lineTo(cx - swing*12 + 20, cy-5); ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function drawExciter(x, y, wheelie=false) {
+    ctx.save();
+    ctx.translate(x, y);
+    const lean = wheelie ? -0.12 : 0;
+    ctx.rotate(lean);
+    // Body
+    ctx.fillStyle = "#e74c3c";
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(70, 0); ctx.lineTo(70, -16); ctx.lineTo(60, -28);
+    ctx.lineTo(20, -28); ctx.lineTo(10, -16); ctx.closePath(); ctx.fill();
+    // Fairing
+    ctx.fillStyle = "#c0392b";
+    ctx.beginPath();
+    ctx.moveTo(55, -28); ctx.lineTo(72, -18); ctx.lineTo(72, -8); ctx.lineTo(60, -8); ctx.lineTo(60, -28); ctx.closePath(); ctx.fill();
+    // Seat
+    ctx.fillStyle = "#2c3e50"; ctx.fillRect(18, -30, 30, 6); ctx.beginPath(); ctx.arc(18, -27, 3, 0, Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(48, -27, 3, 0, Math.PI*2); ctx.fill();
+    // Handlebars
+    ctx.strokeStyle = "#555"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(55, -28); ctx.lineTo(65, -35); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(65, -35); ctx.lineTo(62, -35); ctx.lineTo(68, -35); ctx.stroke();
+    // Exhaust
+    ctx.strokeStyle = "#888"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(5, -5); ctx.lineTo(-8, 0); ctx.stroke();
+    // Wheels
+    const wR = 16;
+    [12, 58].forEach(wx => {
+        ctx.fillStyle = "#222";
+        ctx.beginPath(); ctx.arc(wx, wR, wR, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = "#555"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(wx, wR, wR, 0, Math.PI*2); ctx.stroke();
+        ctx.fillStyle = "#888";
+        ctx.beginPath(); ctx.arc(wx, wR, 6, 0, Math.PI*2); ctx.fill();
+        // Spinning spokes
+        for (let s = 0; s < 5; s++) {
+            const a = frame * 0.25 + s * (Math.PI*2/5);
+            ctx.strokeStyle = "#666"; ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(wx + Math.cos(a)*6, wR + Math.sin(a)*6);
+            ctx.lineTo(wx + Math.cos(a)*wR*0.85, wR + Math.sin(a)*wR*0.85);
+            ctx.stroke();
+        }
+    });
+    // Headlight
+    ctx.fillStyle = "#fff9c4";
+    ctx.beginPath(); ctx.ellipse(71, -20, 5, 4, 0, 0, Math.PI*2); ctx.fill();
+    // Exhaust smoke when fast
+    if (wheelie) {
+        ctx.fillStyle = "rgba(180,180,180,0.35)";
+        ctx.beginPath(); ctx.arc(-12 + Math.sin(frame*0.3)*3, -2, 5, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(-18 + Math.sin(frame*0.4)*2, -4, 7, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.restore();
+}
+
+/* ═══════════════════════ DRAW SCREENS ═══════════════════════ */
+function drawStarBackground(alpha=1) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    stars.forEach(s => {
+        s.twinkle += 0.03;
+        const a = 0.4 + 0.6 * Math.abs(Math.sin(s.twinkle));
+        ctx.fillStyle = `rgba(255,255,255,${a})`;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+    });
+    ctx.restore();
+}
+
+function drawMenu() {
+    ctx.clearRect(0, 0, 800, 420);
+    const skyGrad = ctx.createLinearGradient(0,0,0,420);
+    skyGrad.addColorStop(0, "#0d1b2a"); skyGrad.addColorStop(1, "#1a3a5c");
+    ctx.fillStyle = skyGrad; ctx.fillRect(0, 0, 800, 420);
+    drawStarBackground();
+    ctx.fillStyle = "#0a1628";
+    const silh = [0,30,60,20,40,80,30,50,70,40,60,90,20,45,65,30,55,85,25,40];
+    for (let i = 0; i < silh.length; i++) {
+        const x = i * 42, w = 38, h = 60 + silh[i] * 2.2;
+        ctx.fillRect(x, 420 - h, w, h);
+        ctx.fillStyle = "rgba(255,230,100,0.25)";
+        for (let wy = 420-h+10; wy < 420-20; wy += 18) {
+            for (let wx = x+5; wx < x+w-5; wx += 12) {
+                if (Math.random() > 0.4) ctx.fillRect(wx, wy, 7, 8);
+            }
+        }
+        ctx.fillStyle = "#0a1628";
+    }
+    ctx.save();
+    ctx.shadowColor = "#4af"; ctx.shadowBlur = 20;
+    ctx.fillStyle = "#fff"; ctx.font = "bold 38px 'Segoe UI', Arial";
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("🏃 TRỘM CHÓ CHẠY NẠN 🐕", 400, 48);
+    ctx.restore();
+    const dCfg = DIFF_CONFIG[selectedDifficulty];
+    drawRoundRect(310, 96, 180, 30, 8, `${dCfg.color}33`, dCfg.color, 1.5);
+    ctx.fillStyle = dCfg.color; ctx.font = "bold 14px Arial";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(`Độ Khó: ${dCfg.label}`, 400, 111);
+    const menuY = 148;
+    menuItems.forEach((item, i) => {
+        const y = menuY + i * 58, w = 340, x = 230;
+        const isHov = isMenuHovered(x, y, w, 46);
+        const isSel = menuSelectedIndex === i;
+        const isQuit = item.action === "QUIT";
+        let bg = "rgba(255,255,255,0.06)", border = "rgba(255,255,255,0.12)", textCol = "#ddd";
+        if (isHov || isSel) { bg = isQuit ? "rgba(231,76,60,0.25)" : "rgba(100,180,255,0.18)"; border = isQuit ? "#e74c3c" : "#4af"; textCol = "#fff"; }
+        drawRoundRect(x, y, w, 46, 10, bg, border, 1.5);
+        ctx.fillStyle = textCol; ctx.font = `${(isHov||isSel)?'bold':'normal'} 18px 'Segoe UI', Arial`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(item.label, x + w/2, y + 23);
+        if (isSel) { ctx.fillStyle = "#4af"; ctx.font = "14px Arial"; ctx.fillText("◄", x - 16, y + 23); }
+    });
+    ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.font = "13px Arial";
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("Chuột trái: Nhảy  |  Chuột phải: Cúi  |  K: Kiếm  |  WASD/Mũi tên: Điều hướng", 400, 400);
+    drawCursor();
+}
+
+function isMenuHovered(x, y, w, h) {
+    return mouseX >= x && mouseX <= x+w && mouseY >= y && mouseY <= y+h;
+}
+
+function drawDifficultyScreen() {
+    ctx.clearRect(0, 0, 800, 420);
+    const grad = ctx.createLinearGradient(0,0,0,420);
+    grad.addColorStop(0, "#0d1b2a"); grad.addColorStop(1, "#1a3a5c");
+    ctx.fillStyle = grad; ctx.fillRect(0,0,800,420);
+    drawStarBackground(0.5);
+    const backHov = mouseX>=20&&mouseX<=100&&mouseY>=18&&mouseY<=52;
+    drawRoundRect(20, 18, 80, 34, 8, backHov?"rgba(255,255,255,0.15)":"rgba(255,255,255,0.07)", "rgba(255,255,255,0.2)", 1);
+    ctx.fillStyle = "#ccc"; ctx.font = "14px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("← Quay lại", 60, 35);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 28px Arial";
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("⚙  Chọn Độ Khó", 400, 22);
+    const cards = [
+        { key:"EASY", x:110, y:100, w:165, h:195 },
+        { key:"MEDIUM", x:318, y:100, w:165, h:195 },
+        { key:"HARD", x:525, y:100, w:165, h:195 }
+    ];
+    cards.forEach(({ key, x, y, w, h }, i) => {
+        const cfg = DIFF_CONFIG[key];
+        const isSel = diffSelectedIndex === i;
+        const isHov = mouseX>=x && mouseX<=x+w && mouseY>=y && mouseY<=y+h;
+        const alpha = isSel ? "55" : (isHov ? "33" : "15");
+        drawRoundRect(x, y, w, h, 12, `${cfg.color}${alpha}`, isSel ? cfg.color : "rgba(255,255,255,0.15)", isSel ? 2.5 : 1);
+        if (isSel) { ctx.fillStyle = cfg.color; ctx.font = "bold 11px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("▼ ĐANG CHỌN", x + w/2, y - 12); }
+        const icons = { EASY:"😊", MEDIUM:"😤", HARD:"💀" };
+        ctx.font = "36px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.fillText(icons[key], x + w/2 - 18, y + 14);
+        ctx.fillStyle = isSel ? cfg.color : "#ccc";
+        ctx.font = `bold ${isSel?'20':'18'}px Arial`;
+        ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.fillText(cfg.label, x + w/2, y + 60);
+        ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.font = "12px Arial";
+        ctx.textAlign = "center"; ctx.textBaseline = "top";
+        const lines = cfg.desc.split("!").filter(Boolean);
+        lines.forEach((line, li) => ctx.fillText(line.trim(), x + w/2, y + 90 + li*18));
+        const stats = [
+            { label: "Tốc độ", val: key==="EASY"?"⭐":"⭐".repeat(key==="MEDIUM"?2:3) },
+            { label: "Đá ném", val: key==="EASY"?"Sai nhiều":"Nhanh"+(key==="HARD"?" ++":"") }
+        ];
+        stats.forEach(({ label, val }, si) => {
+            const sy = y + 140 + si * 22;
+            ctx.fillStyle = "rgba(255,255,255,0.4)"; ctx.font = "11px Arial"; ctx.textAlign = "left";
+            ctx.fillText(label + ":", x + 14, sy);
+            ctx.fillStyle = cfg.color; ctx.font = "11px Arial"; ctx.textAlign = "right";
+            ctx.fillText(val, x + w - 14, sy);
+        });
+    });
+    const lHov = mouseX>=55&&mouseX<=95&&mouseY>=195&&mouseY<=235;
+    const rHov = mouseX>=705&&mouseX<=745&&mouseY>=195&&mouseY<=235;
+    drawRoundRect(55, 195, 40, 40, 8, lHov?"rgba(255,255,255,0.15)":"rgba(255,255,255,0.06)", "rgba(255,255,255,0.2)");
+    drawRoundRect(705, 195, 40, 40, 8, rHov?"rgba(255,255,255,0.15)":"rgba(255,255,255,0.06)", "rgba(255,255,255,0.2)");
+    ctx.fillStyle = "#ccc"; ctx.font = "bold 20px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("◄", 75, 215); ctx.fillText("►", 725, 215);
+    const cHov = mouseX>=300&&mouseX<=500&&mouseY>=340&&mouseY<=385;
+    drawRoundRect(300, 340, 200, 45, 10, cHov?"rgba(100,200,100,0.35)":"rgba(100,200,100,0.18)", "#27ae60", 2);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 17px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("✔  Xác Nhận", 400, 362);
+    ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.font = "13px Arial";
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("← → để chọn  |  Enter/Space để xác nhận  |  Esc để quay lại", 400, 400);
+    drawCursor();
+}
+
+function drawHowToScreen() {
+    ctx.clearRect(0, 0, 800, 420);
+    const grad = ctx.createLinearGradient(0,0,0,420);
+    grad.addColorStop(0, "#0d1b2a"); grad.addColorStop(1, "#1a3a5c");
+    ctx.fillStyle = grad; ctx.fillRect(0,0,800,420);
+    drawStarBackground(0.3);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 28px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("📖  Hướng Dẫn Chơi", 400, 18);
+    const guides = [
+        { icon:"🖱️ Chuột trái", desc:"Nhấn 1 lần = Nhảy | Nhấn nhanh 2 lần = Nhảy lộn nhào" },
+        { icon:"🖱️ Chuột phải", desc:"Giữ = Cúi người, né đá ném ngang" },
+        { icon:"⌨️ SPACE", desc:"Nhảy (1 hoặc 2 lần)" },
+        { icon:"⌨️ SHIFT", desc:"Giữ = Cúi người" },
+        { icon:"⌨️ K", desc:"Rút kiếm chém đá (chỉ 2 lần/ván)" },
+        { icon:"🏁 Mục tiêu", desc:"Chạy đủ quãng đường theo độ khó" },
+        { icon:"⚠️ Tránh né", desc:"Ô tô, hố đường, rào chắn, đá ném từ dân làng" },
+        { icon:"💡 Mẹo", desc:"Lên xe ô tô để qua hố — nhảy lên nóc xe rồi nhảy tiếp!" }
+    ];
+    const cols = 2;
+    guides.forEach((g, i) => {
+        const col = i % cols, row = Math.floor(i / cols);
+        const x = 60 + col * 370, y = 70 + row * 65;
+        const w = 330, h = 50;
+        drawRoundRect(x, y, w, h, 8, "rgba(255,255,255,0.05)", "rgba(255,255,255,0.1)");
+        ctx.fillStyle = "#ffd700"; ctx.font = "13px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+        ctx.fillText(g.icon, x+12, y+10);
+        ctx.fillStyle = "rgba(255,255,255,0.8)"; ctx.font = "12px Arial";
+        ctx.fillText(g.desc, x+12, y+28);
+    });
+    const backHov = mouseX>=300&&mouseX<=500&&mouseY>=368&&mouseY<=400;
+    drawRoundRect(300, 368, 200, 38, 10, backHov?"rgba(100,150,255,0.3)":"rgba(100,150,255,0.12)", "#4af", 1.5);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("← Quay Lại Menu", 400, 387);
+    drawCursor();
+}
+
+function drawQuitConfirm() {
+    ctx.clearRect(0, 0, 800, 420);
+    const grad = ctx.createLinearGradient(0,0,0,420);
+    grad.addColorStop(0, "#0d1b2a"); grad.addColorStop(1, "#1a3a5c");
+    ctx.fillStyle = grad; ctx.fillRect(0,0,800,420);
+    drawRoundRect(200, 130, 400, 180, 16, "rgba(15,25,50,0.97)", "rgba(231,76,60,0.6)", 2);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 26px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("⚠  Bạn muốn thoát?", 400, 155);
+    ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "15px Arial";
+    ctx.fillText("Con chó sẽ bị bỏ lại... 😢", 400, 195);
+    const yHov = mouseX>=250&&mouseX<=370&&mouseY>=240&&mouseY<=282;
+    const nHov = mouseX>=430&&mouseX<=550&&mouseY>=240&&mouseY<=282;
+    drawRoundRect(250, 240, 120, 42, 10, yHov?"rgba(231,76,60,0.6)":"rgba(231,76,60,0.25)", "#e74c3c", 2);
+    drawRoundRect(430, 240, 120, 42, 10, nHov?"rgba(46,204,113,0.5)":"rgba(46,204,113,0.2)", "#2ecc71", 2);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("Thoát", 310, 261);
+    ctx.fillText("Ở lại", 490, 261);
+    drawCursor();
+}
+
+/* ═══════════════════════ DRAW GAME BACKGROUND ═══════════════════════ */
+function drawGameBG() {
+    const skyG = ctx.createLinearGradient(0,0,0,295);
+    skyG.addColorStop(0, "#0d0820"); skyG.addColorStop(0.6, "#1a2a6c"); skyG.addColorStop(1, "#2a4a8a");
+    ctx.fillStyle = skyG; ctx.fillRect(0, 0, 800, 295);
+    drawStarBackground(0.6);
+    buildingsFar.forEach(b => {
+        let dx = (b.x - cityOffsetFar % 1760);
+        if (dx < -120) dx += 1760;
+        ctx.fillStyle = "#141428"; ctx.fillRect(dx, 295 - b.h, b.w, b.h);
+        if (b.lit) {
+            ctx.fillStyle = "rgba(255,220,80,0.2)";
+            for (let wy = 295-b.h+8; wy < 285; wy += 15) {
+                for (let wx = dx+4; wx < dx+b.w-4; wx += 10) {
+                    if (Math.sin(wx+wy+frame*0.01) > 0.3) ctx.fillRect(wx, wy, 6, 7);
+                }
+            }
+        }
+    });
+    buildingsNear.forEach(b => {
+        let dx = (b.x - cityOffsetNear % 2640);
+        if (dx < -140) dx += 2640;
+        ctx.fillStyle = "#1e1e3a"; ctx.fillRect(dx, 295 - b.h, b.w, b.h);
+        if (b.lit) {
+            ctx.fillStyle = "rgba(255,220,80,0.3)";
+            for (let wy = 295-b.h+8; wy < 285; wy += 17) {
+                for (let wx = dx+6; wx < dx+b.w-6; wx += 12) {
+                    if (Math.cos(wx*0.3+wy+frame*0.02) > 0.2) ctx.fillRect(wx, wy, 7, 8);
+                }
+            }
+        }
+    });
+    ctx.fillStyle = "#2a2a2a"; ctx.fillRect(0, 295, 800, 125);
+    ctx.fillStyle = "#444"; ctx.fillRect(0, 295, 800, 3);
+    ctx.fillStyle = "#fff";
+    for (let i = -40; i < 820; i += 80) ctx.fillRect(i - (roadOffset|0), 335, 38, 9);
+    ctx.fillStyle = "#555"; ctx.fillRect(0, 295, 800, 5);
+}
+
+function drawGame() {
+    ctx.clearRect(0, 0, 800, 420);
+    drawGameBG();
+
+    obstacles.forEach(o => {
+        if (o.type === "PIT") {
+            ctx.fillStyle = "#030303"; ctx.fillRect(o.x, 295, o.width, 125);
+            ctx.fillStyle = "#111"; ctx.fillRect(o.x, 290, o.width, 10);
+            for (let s = 0; s < o.width; s += 20) {
+                ctx.fillStyle = s%40===0 ? "#f1c40f" : "#333";
+                ctx.fillRect(o.x + s, 290, 10, 6);
+            }
+            const pitG = ctx.createLinearGradient(o.x, 295, o.x+o.width, 295);
+            pitG.addColorStop(0, "rgba(0,0,0,0.8)"); pitG.addColorStop(0.5, "rgba(0,0,0,0.1)"); pitG.addColorStop(1, "rgba(0,0,0,0.8)");
+            ctx.fillStyle = pitG; ctx.fillRect(o.x, 295, o.width, 40);
+        } else if (o.type === "BLOCK") {
+            ctx.font = "38px Arial"; ctx.textBaseline = "top";
+            ctx.fillText(o.active ? "🚧" : "💥", o.x, o.y);
+        } else if (o.type === "CAR") {
+            ctx.font = o.active ? "58px Arial" : "48px Arial"; ctx.textBaseline = "top";
+            ctx.fillText(o.active ? "🚗" : "💥", o.x, o.y - 10);
+        }
+    });
+
+    particles.forEach(p => {
+        const a = p.life / p.maxLife;
+        ctx.fillStyle = p.color; ctx.globalAlpha = a;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size * a, 0, Math.PI*2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    rocks.forEach(r => {
+        if (r.destroyed) return;
+        ctx.save();
+        ctx.translate(r.x + r.size/2, r.y + r.size/2);
+        ctx.rotate(frame * (r.type === "STRAIGHT" ? 0.38 : 0.19));
+        ctx.fillStyle = "#7f8c8d"; ctx.beginPath(); ctx.arc(0, 0, r.size/2, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "#5d6d7e"; ctx.beginPath(); ctx.arc(-3, -3, 3, 0, Math.PI*2); ctx.fill();
+        if (r.type === "STRAIGHT") {
+            ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(-r.size*1.2, 0); ctx.lineTo(-r.size*0.6, 0); ctx.stroke();
+        }
+        ctx.restore();
+    });
+
+    // Progress bar
+    const prog = Math.min(distance / currentDiff.targetDistance, 1);
+    drawRoundRect(20, 14, 260, 20, 5, "rgba(0,0,0,0.5)", "rgba(255,255,255,0.2)");
+    const barCol = prog < 0.5 ? "#e74c3c" : prog < 0.8 ? "#e67e22" : "#2ecc71";
+    drawRoundRect(22, 16, Math.max(4, 256*prog), 16, 4, barCol, null);
+
+    // Milestone tick marks
+    [0.25, 0.5, 0.75].forEach((t, i) => {
+        const tx = 22 + 256 * t;
+        const mColors = ["#3498db","#e67e22","#f1c40f"];
+        const fired = i === 0 ? milestonesFired[25] : i === 1 ? milestonesFired[50] : milestonesFired[75];
+        ctx.strokeStyle = fired ? mColors[i] : "rgba(255,255,255,0.5)";
+        ctx.lineWidth = fired ? 2.5 : 1.5;
+        ctx.beginPath(); ctx.moveTo(tx, 12); ctx.lineTo(tx, 36); ctx.stroke();
+        // Small flag icon
+        ctx.fillStyle = fired ? mColors[i] : "rgba(255,255,255,0.4)";
+        ctx.font = "9px Arial"; ctx.textAlign = "center";
+        ctx.fillText(["25%","50%","75%"][i], tx, 42);
+    });
+
+    ctx.fillStyle = "#fff"; ctx.font = "bold 11px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(`${Math.floor(distance)} / ${currentDiff.targetDistance}m`, 150, 24);
+
+    // Sword indicator
+    ctx.fillStyle = player.swordsLeft > 0 ? "#00ffea" : "rgba(255,255,255,0.3)";
+    ctx.font = "bold 15px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.fillText(`🗡️ ${player.swordsLeft}/2`, 22, 48);
+
+    const showDog = !player.isDodging && !player.isDoubleJumping;
+    ctx.fillStyle = showDog ? "rgba(100,255,100,0.85)" : "rgba(255,100,100,0.9)";
+    ctx.font = "bold 13px Arial"; ctx.textAlign = "right";
+    ctx.fillText(showDog ? "🐕 AN TOÀN" : "🐕 GIẤU CHÓ!", 780, 14);
+
+    ctx.fillStyle = currentDiff.color; ctx.font = "11px Arial"; ctx.textAlign = "right";
+    ctx.fillText(`[${currentDiff.label}]`, 780, 32);
+
+    // Villager
+    const vBob = villager.isGrounded ? Math.sin(frame * 0.42) * 3.5 : 0;
+    ctx.save();
+    ctx.translate(villager.x, villager.y + vBob);
+    drawCharacter("VILLAGER", villager.isGrounded, false, false, false);
+    ctx.restore();
+
+    // Player
+    const pBob = (player.isGrounded && !player.isDodging && player.speedMultiplier === 1) ? Math.sin(frame * 0.42) * 3.5 : 0;
+    ctx.save();
+    ctx.translate(player.x, player.y + pBob);
+    drawCharacter("PLAYER", player.isGrounded, player.isDodging || player.isDoubleJumping, player.stumbleTimer > 0, showDog);
+    if (player.isBlocking) {
+        ctx.font = "36px Arial"; ctx.textBaseline = "top";
+        ctx.save();
+        ctx.translate(30, 0); ctx.rotate(Math.PI / 4); ctx.fillText("🗡️", 0, 0);
+        ctx.fillStyle = "rgba(0,255,234,0.4)"; ctx.beginPath(); ctx.arc(20, 18, 22, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+    }
+    ctx.restore();
+
+    // Milestone flash overlay
+    if (milestoneFlash.active && milestoneFlash.timer > 0) {
+        const ft = milestoneFlash.timer;
+        const alpha = ft > 70 ? 0.9 : ft / 70 * 0.9;
+        const scale = ft > 80 ? 1 + (ft-80)*0.04 : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(400, 165);
+        ctx.scale(scale, scale);
+        // Banner background
+        const bw = 320, bh = 44;
+        drawRoundRect(-bw/2, -bh/2, bw, bh, 12, `rgba(0,0,0,0.7)`, milestoneFlash.color, 2.5);
+        // Glow line
+        ctx.strokeStyle = milestoneFlash.color;
+        ctx.lineWidth = 1;
+        ctx.globalAlpha = alpha * 0.5;
+        ctx.strokeRect(-bw/2 - 4, -bh/2 - 4, bw + 8, bh + 8);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = milestoneFlash.color;
+        ctx.font = "bold 20px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(milestoneFlash.label, 0, 0);
+        ctx.restore();
+    }
+
+    ctx.fillStyle = "rgba(255,255,255,0.2)"; ctx.font = "11px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+    ctx.fillText("ESC: Menu", 20, 418);
+}
+
+/* ═══════════════════════ DRAW WIN CUTSCENE ═══════════════════════ */
+function drawWin() {
+    ctx.clearRect(0, 0, 800, 420);
+    drawGameBG();
+
+    // Confetti
+    winConfetti.forEach(c => {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.rot);
+        ctx.fillStyle = c.color;
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(-c.size/2, -c.size/2, c.size, c.size);
+        ctx.restore();
+    });
+    ctx.globalAlpha = 1;
+
+    const isWheeling = winPhase === 3 && bikeSpeed > 8 && winTimer % 20 < 10;
+
+    // Phase 1: Exciter approaching
+    if (winPhase === 1) {
+        // Player standing, waiting excitedly
+        const bob = Math.sin(frame * 0.35) * 3;
+        ctx.save();
+        ctx.translate(playerWinX, playerWinY + bob);
+        drawCharacter("PLAYER", true, false, false, true);
+        ctx.restore();
+
+        // Exciter driving in from right
+        drawExciter(exciterX, exciterY, false);
+
+        // Speed lines behind exciter
+        ctx.strokeStyle = "rgba(255,200,0,0.35)"; ctx.lineWidth = 1.5;
+        for (let i = 0; i < 6; i++) {
+            const lx = exciterX + 75 + i * 22;
+            const ly = exciterY - 10 + (i%3)*10;
+            if (lx < 820) {
+                ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 30, ly); ctx.stroke();
+            }
+        }
+
+        // Speech bubble from exciter area
+        if (exciterX < 650) {
+            const bx = exciterX + 20, by = exciterY - 65;
+            drawRoundRect(bx - 50, by, 130, 30, 8, "rgba(0,0,0,0.75)", "#f1c40f", 1.5);
+            ctx.fillStyle = "#f1c40f"; ctx.font = "bold 13px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText("Lên xe mau! 🏍️", bx + 15, by + 15);
+        }
+
+        // Heading banner
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(0, 0, 800, 50);
+        ctx.fillStyle = "#f1c40f"; ctx.font = "bold 22px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("🎉 ĐẠT ĐÍCH! Đồng bọn tới rồi!", 400, 26);
+    }
+
+    // Phase 2: Player jumping onto bike
+    else if (winPhase === 2) {
+        // Draw exciter stationary
+        drawExciter(exciterX, exciterY, false);
+
+        // Player mid-air
+        ctx.save();
+        ctx.translate(playerWinX, groundY - 45 + playerWinY); // playerWinY is offset
+        const jumpRot = playerJumpVY < 0 ? -0.3 : 0.15;
+        ctx.translate(22, 22); ctx.rotate(jumpRot); ctx.translate(-22, -22);
+        drawCharacter("PLAYER", false, true, false, true);
+        ctx.restore();
+
+        // Jump arc ghost trail
+        ctx.globalAlpha = 0.25;
+        for (let t = 1; t <= 3; t++) {
+            ctx.save();
+            ctx.translate(playerWinX - t*8, groundY - 45 + playerWinY + t*4);
+            drawCharacter("PLAYER", false, true, false, false);
+            ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+
+        ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(0, 0, 800, 50);
+        ctx.fillStyle = "#2ecc71"; ctx.font = "bold 22px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("NHẢY LÊN XE! 🚀", 400, 26);
+    }
+
+    // Phase 3 & 4: Riding away
+    else if (winPhase === 3 || winPhase === 4) {
+        if (winPhase === 3 && exciterX < 820) {
+            drawExciter(exciterX, exciterY, isWheeling);
+
+            // Player on bike
+            if (playerOnBike) {
+                ctx.save();
+                const riderX = exciterX + 15;
+                const riderY = exciterY - 42 + (isWheeling ? -5 : 0);
+                ctx.translate(riderX, riderY);
+                if (isWheeling) { ctx.translate(22,22); ctx.rotate(-0.18); ctx.translate(-22,-22); }
+                drawCharacter("PLAYER", false, false, false, true);
+                ctx.restore();
+            }
+
+            // Speed lines
+            ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 2;
+            for (let i = 0; i < 8; i++) {
+                const lx = exciterX + 72 + i * 28;
+                if (lx > 0 && lx < 800) {
+                    ctx.beginPath(); ctx.moveTo(lx, exciterY - 15 + (i%3)*12); ctx.lineTo(lx + 45, exciterY - 15 + (i%3)*12); ctx.stroke();
+                }
+            }
+
+            // Wheelie flame
+            if (isWheeling && bikeSpeed > 10) {
+                ctx.font = "22px Arial";
+                ctx.fillText("🔥", exciterX + 5, exciterY + 14);
+            }
+        }
+
+        // Fade out
+        if (winPhase === 4) {
+            ctx.fillStyle = `rgba(0,0,0,${Math.min(winTimer * 0.015, 0.85)})`;
+            ctx.fillRect(0, 0, 800, 420);
+        }
+
+        // Banner
+        ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(0, 0, 800, 55);
+        ctx.fillStyle = "#f1c40f"; ctx.font = "bold 24px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("🏍️💨 PHÓNG MẤT TIÊU! Dân làng thua rồi!", 400, 28);
+
+        // Distance info
+        ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.font = "15px Arial";
+        ctx.fillText(`Hoàn thành ${currentDiff.targetDistance}m — Độ khó: ${currentDiff.label}`, 400, 48);
+
+        // Show restart button in phase 4
+        if (winPhase === 4 && winTimer > 60) {
+            const restartHov = mouseX>=270&&mouseX<=530&&mouseY>=290&&mouseY<=332;
+            drawRoundRect(270, 290, 260, 42, 10, restartHov?"rgba(255,200,0,0.5)":"rgba(255,200,0,0.2)", "#f1c40f", 2);
+            ctx.fillStyle = "#fff"; ctx.font = "bold 17px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText("↺  Làm vụ nữa (SPACE / Click)", 400, 311);
+            const menuHov2 = mouseX>=310&&mouseX<=490&&mouseY>=345&&mouseY<=382;
+            drawRoundRect(310, 345, 180, 37, 10, menuHov2?"rgba(255,255,255,0.2)":"rgba(255,255,255,0.08)", "rgba(255,255,255,0.4)");
+            ctx.font = "14px Arial";
+            ctx.fillText("← Menu", 400, 363);
+        }
+    }
+
+    drawCursor();
+}
+
+function drawGameOver() {
+    ctx.fillStyle = "rgba(180,20,20,0.88)";
+    ctx.fillRect(0, 0, 800, 420);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 50px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText("☠️ GAME OVER!", 400, 100);
+    ctx.fillStyle = "#ffeaa7"; ctx.font = "bold 26px Arial";
+    ctx.fillText(deathReason, 400, 170);
+    ctx.fillStyle = "rgba(255,255,255,0.7)"; ctx.font = "17px Arial";
+    ctx.fillText(`Đã chạy: ${Math.floor(distance)} / ${currentDiff.targetDistance}m`, 400, 220);
+    const restartHov = mouseX>=270&&mouseX<=530&&mouseY>=268&&mouseY<=310;
+    const menuHov = mouseX>=310&&mouseX<=490&&mouseY>=325&&mouseY<=362;
+    drawRoundRect(270, 268, 260, 42, 10, restartHov?"rgba(255,200,0,0.4)":"rgba(255,200,0,0.2)", "#f1c40f", 2);
+    drawRoundRect(310, 325, 180, 37, 10, menuHov?"rgba(255,255,255,0.2)":"rgba(255,255,255,0.08)", "rgba(255,255,255,0.4)");
+    ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("↺  Chơi Lại (SPACE)", 400, 289);
+    ctx.font = "14px Arial";
+    ctx.fillText("← Menu", 400, 343);
+    particles.forEach(p => {
+        const a = p.life / p.maxLife;
+        ctx.fillStyle = p.color; ctx.globalAlpha = a;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size * a, 0, Math.PI*2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    drawCursor();
+}
+
+function drawCursor() {
+    ctx.save();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85;
+    ctx.beginPath(); ctx.arc(mouseX, mouseY, 8, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(mouseX-4, mouseY); ctx.lineTo(mouseX+4, mouseY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(mouseX, mouseY-4); ctx.lineTo(mouseX, mouseY+4); ctx.stroke();
+    ctx.restore();
+}
+
+// Win screen click for restart/menu
+canvas.addEventListener("click", e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    if (gameState === "WIN" && winPhase === 4 && winTimer > 60) {
+        if (mx>=310&&mx<=490&&my>=345&&my<=382) { gameState = "MENU"; sfx.select(); return; }
+    }
+}, true);
+
+/* ═══════════════════════ MAIN LOOP ═══════════════════════ */
+function gameLoop() {
+    update();
+    ctx.clearRect(0, 0, 800, 420);
+    if (gameState === "MENU") drawMenu();
+    else if (gameState === "DIFFICULTY") drawDifficultyScreen();
+    else if (gameState === "HOWTO") drawHowToScreen();
+    else if (gameState === "QUIT_CONFIRM") drawQuitConfirm();
+    else if (gameState === "PLAYING") drawGame();
+    else if (gameState === "GAMEOVER") { drawGame(); drawGameOver(); }
+    else if (gameState === "WIN") drawWin();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+/* ═════════════════ TỰ ĐỘNG CẬP NHẬT KỶ LỤC THEO VÁN ═════════════════ */
+function autoSaveGameRecord() {
+    // 1. Lấy tên user đang đăng nhập từ URL mà trang index.html truyền sang
+    const urlParams = new URLSearchParams(window.location.search);
+    const activeUser = urlParams.get('user');
+    
+    if (activeUser && activeUser !== 'none') {
+        // 2. Lấy kỷ lục cũ trong máy ra (nếu chưa có thì mặc định là 0)
+        const oldRecord = parseFloat(localStorage.getItem('highscore_' + activeUser)) || 0;
+        
+        // 3. Nếu số mét chạy được ở ván này (distance) lớn hơn kỷ lục cũ
+        if (distance > oldRecord) {
+            // Ghi đè kỷ lục mới vào LocalStorage
+            localStorage.setItem('highscore_' + activeUser, distance);
+            
+            // 4. LỆNH ĐẮT GIÁ: Gọi thẳng hàm cập nhật UI của trang cha (index.html) để nhảy số ngay lập tức
+            if (window.parent && typeof window.parent.updateProfileUI === 'function') {
+                window.parent.updateProfileUI();
+            }
+        }
+    }
+}
+</script>
+</body>
+</html>
